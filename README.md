@@ -1,6 +1,6 @@
 # symfony-file
 
-Version: 6.0.10
+Version: 6.0.11
 
 File management helpers for Symfony
 
