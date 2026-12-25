@@ -64,6 +64,51 @@ class FileSystemItemIndexerTest extends TestCase
         $this->assertNotNull($directory->getChildrenScannedAt());
     }
 
+    public function testADirectoryAskedUnderAnotherSpellingIsIndexedUnderItsOwnPath(): void
+    {
+        $scanner = new FileSystemItemScanner($this->tree);
+        $root = $scanner->getAbsoluteRootPath();
+
+        foreach (['sub/', './sub', '/sub', 'sub/../sub'] as $asked) {
+            $directory = (new FileSystemItem($root, 'sub'))->setType(FileSystemItemType::DIRECTORY);
+
+            // The row of `sub` and its level, whatever was written to name it.
+            $items = $this->createPartialMock(FileSystemItemRepository::class, ['findLevel', 'findOneByLocation']);
+            $items->expects($this->once())->method('findOneByLocation')->with($root, 'sub')->willReturn($directory);
+            $items->expects($this->exactly(2))->method('findLevel')->with($root, 'sub')->willReturn([]);
+
+            $parents = [];
+            $entityManager = $this->createMock(EntityManagerInterface::class);
+            $entityManager->method('persist')->willReturnCallback(static function (FileSystemItem $item) use (&$parents): void {
+                $parents[$item->getPath()] = $item->getParent();
+            });
+            $entityManager->expects($this->once())->method('flush');
+
+            (new FileSystemItemIndexer($items, new FileSystemItemHydrator(), $entityManager))->level($scanner, $asked);
+
+            // Its entries hang under `sub`, where asking for `sub` finds them.
+            $this->assertSame(['sub/b.txt' => 'sub', 'sub' => ''], $parents, $asked);
+            $this->assertNotNull($directory->getChildrenScannedAt());
+        }
+    }
+
+    public function testWhatIsNoDirectoryOfTheTreeHoldsNoLevelAndLeavesNoRow(): void
+    {
+        $scanner = new FileSystemItemScanner($this->tree);
+
+        // A path leading nowhere, a file, a way out of the tree.
+        foreach (['nowhere', 'a.txt', '..'] as $asked) {
+            $items = $this->createPartialMock(FileSystemItemRepository::class, ['findLevel', 'findOneByLocation']);
+            $items->expects($this->never())->method('findLevel');
+
+            $entityManager = $this->createMock(EntityManagerInterface::class);
+            $entityManager->expects($this->never())->method('persist');
+            $entityManager->expects($this->never())->method('flush');
+
+            $this->assertSame([], (new FileSystemItemIndexer($items, new FileSystemItemHydrator(), $entityManager))->level($scanner, $asked), $asked);
+        }
+    }
+
     public function testASweepDropsAndWritesTheTreeInOneTransaction(): void
     {
         $scanner = new FileSystemItemScanner($this->tree);

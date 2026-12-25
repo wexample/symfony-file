@@ -36,6 +36,13 @@ final readonly class FileSystemItemIndexer
     /**
      * What a directory holds, read from the disk if nobody has read it yet.
      *
+     * The directory is known under one path, the one it has inside the tree,
+     * however it was asked for: `src/` and `./src` resolve to `src` on the
+     * disk, and indexed as written they would be the same entries under
+     * another parent, which the level of `src` could then no longer write.
+     * What is no directory of the tree — a file, a path leading nowhere, or
+     * out of it — holds nothing, and leaves no row behind.
+     *
      * @return FileSystemItem[]
      */
     public function level(
@@ -43,6 +50,13 @@ final readonly class FileSystemItemIndexer
         string $parent = '',
     ): array {
         $root = $scanner->getAbsoluteRootPath();
+        $resolved = realpath($root.DIRECTORY_SEPARATOR.$parent);
+
+        if (false === $resolved || ! is_dir($resolved) || ($resolved !== $root && ! str_starts_with($resolved, $root.DIRECTORY_SEPARATOR))) {
+            return [];
+        }
+
+        $parent = ltrim(substr($resolved, strlen($root)), DIRECTORY_SEPARATOR);
         $directory = $this->directory($root, $parent);
 
         if (null === $directory->getChildrenScannedAt()) {
